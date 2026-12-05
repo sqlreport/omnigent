@@ -21,9 +21,9 @@ on:
         required: false
         default: ""
       sandbox_name:
-        description: "Label for the new sandbox."
+        description: "Label for the new sandbox. Defaults to omnigent-actions-<run id>-<attempt>, unique per run."
         required: false
-        default: "omnigent-actions"
+        default: ""
       sandbox_env:
         description: "Comma-separated env var names (set in the job) to copy into the sandbox. Never BL_API_KEY."
         required: false
@@ -61,6 +61,8 @@ jobs:
           OMNIGENT_BLAXEL_SANDBOX_ENV: ${{ inputs.sandbox_env }}
         run: |
           set -euo pipefail
+          # Sandboxes outlive the job, so a fixed name collides with the previous run's.
+          SANDBOX_NAME="${SANDBOX_NAME:-omnigent-actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
           case "$OMNIGENT_BLAXEL_SANDBOX_ENV" in
             *BL_API_KEY*|*BL_CLIENT_CREDENTIALS*)
               echo "Blaxel control credentials must not be copied into the sandbox." >&2
