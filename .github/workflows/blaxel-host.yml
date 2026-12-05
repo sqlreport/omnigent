@@ -88,6 +88,42 @@ jobs:
           fi
           echo "Sandbox ID: $sandbox_id" >> "$GITHUB_STEP_SUMMARY"
 
+          # Install the harness CLIs the image lacks; agy uses the Dockerfile's sha256 pin.
+          agy_arg() { sed -n "s/^ARG $1=//p" deploy/docker/Dockerfile; }
+          SANDBOX_ID="$sandbox_id" \
+          AGY_VERSION="$(agy_arg AGY_VERSION)" \
+          AGY_SHA256_AMD64="$(agy_arg AGY_SHA256_AMD64)" \
+          AGY_SHA256_ARM64="$(agy_arg AGY_SHA256_ARM64)" \
+          uv run --extra blaxel python - <<'PY'
+          import os, shlex, sys
+          from pathlib import Path
+          from omnigent.onboarding.sandboxes import get_launcher
+
+          launcher = get_launcher("blaxel")
+          sandbox_id = os.environ["SANDBOX_ID"]
+          installer = "/tmp/install-harness-cli.sh"
+          launcher.put(sandbox_id, Path("deploy/docker/install-harness-cli.sh"), installer)
+          agy_env = " ".join(
+              f"{name}={shlex.quote(os.environ[name])}"
+              for name in ("AGY_VERSION", "AGY_SHA256_AMD64", "AGY_SHA256_ARM64")
+          )
+          # Plain string: Actions parses double-brace expressions even inside run heredocs.
+          script = r"""
+          set -eu
+          for entry in claude=@anthropic-ai/claude-code codex=@openai/codex \
+                       pi=@earendil-works/pi-coding-agent; do
+            command -v "${entry%%=*}" >/dev/null || bash "$INSTALLER" "npm:${entry#*=}"
+          done
+          command -v cursor-agent >/dev/null || bash "$INSTALLER" cursor
+          command -v agy >/dev/null || bash "$INSTALLER" agy
+          for cli in claude codex cursor-agent agy pi; do
+            printf '%s: ' "$cli"; "$cli" --version 2>&1 | tail -n1
+          done
+          """
+          exports = f"export INSTALLER={shlex.quote(installer)} {agy_env}\n"
+          sys.exit(launcher.exec_foreground(sandbox_id, exports + script))
+          PY
+
           if [ "$CONNECT_MINUTES" -eq 0 ]; then
             exit 0
           fi
