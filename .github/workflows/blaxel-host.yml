@@ -1,7 +1,9 @@
 name: Blaxel Host
 
-# Manual run that ships this checkout into a new Blaxel sandbox and registers
-# it as a host with an already-running Omnigent server.
+# Manual run that ships this checkout into a new Blaxel sandbox and installs
+# the harness CLIs (claude, codex, cursor-agent, agy, pi). It does not log in or
+# connect: run `omnigent login` and `omnigent host` in the sandbox terminal
+# afterwards (the job summary prints the commands).
 #
 # The server is NOT started here: an Actions job is short-lived, and Blaxel must
 # reach the server at a public URL. For long-lived hosts, set `sandbox.provider:
@@ -16,10 +18,6 @@ on:
       server_url:
         description: "Public URL of the Omnigent server the sandbox registers with."
         required: true
-      host_name:
-        description: "Unique host name to register (defaults to the sandbox name)."
-        required: false
-        default: ""
       sandbox_name:
         description: "Label for the new sandbox. Defaults to omnigent-actions-<run id>-<attempt>, unique per run."
         required: false
@@ -32,10 +30,6 @@ on:
         description: "Comma-separated env var names (set in the job) to copy into the sandbox. Never BL_API_KEY."
         required: false
         default: ""
-      connect_minutes:
-        description: "Minutes to keep the host connected before the job ends (1-340). 0 creates the sandbox and skips connect."
-        required: false
-        default: "60"
 
 permissions:
   contents: read
@@ -43,7 +37,7 @@ permissions:
 jobs:
   host:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -54,15 +48,13 @@ jobs:
       - name: Setup Node and pnpm
         uses: ./.github/actions/setup-pnpm
 
-      - name: Create sandbox and connect host
+      - name: Create sandbox and install harness CLIs
         env:
           BL_API_KEY: ${{ secrets.BL_API_KEY }}
           BL_WORKSPACE: ${{ secrets.BL_WORKSPACE }}
           SERVER_URL: ${{ inputs.server_url }}
           SANDBOX_NAME: ${{ inputs.sandbox_name }}
           BL_REGION: ${{ inputs.region }}
-          HOST_NAME: ${{ inputs.host_name }}
-          CONNECT_MINUTES: ${{ inputs.connect_minutes }}
           OMNIGENT_BLAXEL_SANDBOX_ENV: ${{ inputs.sandbox_env }}
         run: |
           set -euo pipefail
@@ -73,10 +65,6 @@ jobs:
               echo "Blaxel control credentials must not be copied into the sandbox." >&2
               exit 1 ;;
           esac
-          if ! [[ "$CONNECT_MINUTES" =~ ^[0-9]+$ ]] || [ "$CONNECT_MINUTES" -gt 340 ]; then
-            echo "connect_minutes must be an integer between 0 and 340." >&2
-            exit 1
-          fi
 
           uv run --extra blaxel omnigent sandbox create \
             --provider blaxel --server "$SERVER_URL" --name "$SANDBOX_NAME" \
@@ -88,7 +76,7 @@ jobs:
           fi
           echo "Sandbox ID: $sandbox_id" >> "$GITHUB_STEP_SUMMARY"
 
-          # Install the harness CLIs the image lacks; agy uses the Dockerfile's sha256 pin.
+          # Install the harness CLIs over the image's copies; agy uses the Dockerfile's sha256 pin.
           agy_arg() { sed -n "s/^ARG $1=//p" deploy/docker/Dockerfile; }
           SANDBOX_ID="$sandbox_id" \
           AGY_VERSION="$(agy_arg AGY_VERSION)" \
@@ -110,12 +98,8 @@ jobs:
           # Plain string: Actions parses double-brace expressions even inside run heredocs.
           script = r"""
           set -eu
-          for entry in claude=@anthropic-ai/claude-code codex=@openai/codex \
-                       pi=@earendil-works/pi-coding-agent; do
-            command -v "${entry%%=*}" >/dev/null || bash "$INSTALLER" "npm:${entry#*=}"
-          done
-          command -v cursor-agent >/dev/null || bash "$INSTALLER" cursor
-          command -v agy >/dev/null || bash "$INSTALLER" agy
+          bash "$INSTALLER" npm:@anthropic-ai/claude-code@latest npm:@openai/codex@latest \
+            npm:@earendil-works/pi-coding-agent@latest cursor agy
           for cli in claude codex cursor-agent agy pi; do
             printf '%s: ' "$cli"; "$cli" --version 2>&1 | tail -n1
           done
@@ -124,17 +108,11 @@ jobs:
           sys.exit(launcher.exec_foreground(sandbox_id, exports + script))
           PY
 
-          if [ "$CONNECT_MINUTES" -eq 0 ]; then
-            exit 0
-          fi
-          # timeout exits 124 when the hold time elapses; that is the expected end.
-          set +e
-          timeout --signal=INT "${CONNECT_MINUTES}m" \
-            uv run --extra blaxel omnigent sandbox connect \
-              --provider blaxel --sandbox-id "$sandbox_id" \
-              --server "$SERVER_URL" --host-name "${HOST_NAME:-$SANDBOX_NAME}"
-          status=$?
-          set -e
-          if [ "$status" -ne 0 ] && [ "$status" -ne 124 ]; then
-            exit "$status"
-          fi
+          {
+            echo "Finish setup from a terminal in the sandbox (\`bl connect sandbox $sandbox_id\`):"
+            echo
+            echo '```bash'
+            echo "omnigent login $SERVER_URL"
+            echo "omnigent host --server $SERVER_URL"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
