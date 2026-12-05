@@ -116,12 +116,21 @@ jobs:
           done
           command -v cursor-agent >/dev/null || bash "$INSTALLER" cursor
           command -v agy >/dev/null || bash "$INSTALLER" agy
+          script = f"""
+          set -eu
+          for entry in claude=@anthropic-ai/claude-code codex=@openai/codex \\
+                       pi=@earendil-works/pi-coding-agent; do
+            command -v "${{entry%%=*}}" >/dev/null || bash {installer} "npm:${{entry#*=}}"
+          done
+          command -v cursor-agent >/dev/null || bash {installer} cursor
+          command -v agy >/dev/null || env {agy_env} bash {installer} agy
           for cli in claude codex cursor-agent agy pi; do
             printf '%s: ' "$cli"; "$cli" --version 2>&1 | tail -n1
           done
           """
           exports = f"export INSTALLER={shlex.quote(installer)} {agy_env}\n"
           sys.exit(launcher.exec_foreground(sandbox_id, exports + script))
+          sys.exit(launcher.exec_foreground(sandbox_id, script))
           PY
 
           if [ "$CONNECT_MINUTES" -eq 0 ]; then
