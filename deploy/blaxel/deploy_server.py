@@ -2,8 +2,9 @@
 
 Configuration comes from environment variables so secrets never appear in argv:
 ``OMNIGENT_BLAXEL_SERVER_NAME``, ``OMNIGENT_BLAXEL_SERVER_TTL`` (default ``24h``),
-``OMNIGENT_BLAXEL_SERVER_PORT`` (default ``8000``), ``OMNIGENT_BLAXEL_HOST_IMAGE``
-and ``OMNIGENT_ADMIN_PASSWORD``. Prints ``server_url=<url>`` on success.
+``OMNIGENT_BLAXEL_SERVER_PORT`` (default ``8000``), ``OMNIGENT_BLAXEL_HOST_IMAGE``,
+``OMNIGENT_ADMIN_PASSWORD`` and ``OMNIGENT_FEATURES`` (forwarded to the server).
+Prints ``server_url=<url>`` on success.
 """
 
 from __future__ import annotations
@@ -73,6 +74,8 @@ def main() -> None:
         env = {}
         if os.environ.get("OMNIGENT_ADMIN_PASSWORD"):
             env["OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD"] = os.environ["OMNIGENT_ADMIN_PASSWORD"]
+        if os.environ.get("OMNIGENT_FEATURES"):
+            env["OMNIGENT_FEATURES"] = os.environ["OMNIGENT_FEATURES"]
         sandbox.process.exec(
             {
                 "name": "omnigent-server",
