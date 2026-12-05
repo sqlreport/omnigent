@@ -107,6 +107,15 @@ jobs:
               f"{name}={shlex.quote(os.environ[name])}"
               for name in ("AGY_VERSION", "AGY_SHA256_AMD64", "AGY_SHA256_ARM64")
           )
+          # Plain string: Actions parses double-brace expressions even inside run heredocs.
+          script = r"""
+          set -eu
+          for entry in claude=@anthropic-ai/claude-code codex=@openai/codex \
+                       pi=@earendil-works/pi-coding-agent; do
+            command -v "${entry%%=*}" >/dev/null || bash "$INSTALLER" "npm:${entry#*=}"
+          done
+          command -v cursor-agent >/dev/null || bash "$INSTALLER" cursor
+          command -v agy >/dev/null || bash "$INSTALLER" agy
           script = f"""
           set -eu
           for entry in claude=@anthropic-ai/claude-code codex=@openai/codex \\
@@ -119,6 +128,8 @@ jobs:
             printf '%s: ' "$cli"; "$cli" --version 2>&1 | tail -n1
           done
           """
+          exports = f"export INSTALLER={shlex.quote(installer)} {agy_env}\n"
+          sys.exit(launcher.exec_foreground(sandbox_id, exports + script))
           sys.exit(launcher.exec_foreground(sandbox_id, script))
           PY
 
