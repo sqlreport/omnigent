@@ -100,8 +100,11 @@ jobs:
           set -eu
           bash "$INSTALLER" npm:@anthropic-ai/claude-code@latest npm:@openai/codex@latest \
             npm:@earendil-works/pi-coding-agent@latest cursor agy
+          # Link each CLI onto the shared PATH dir so terminal shells find it too.
           for cli in claude codex cursor-agent agy pi; do
-            printf '%s: ' "$cli"; "$cli" --version 2>&1 | tail -n1
+            path="$(command -v "$cli")"
+            [ "$path" = "/usr/local/bin/$cli" ] || ln -sf "$(readlink -f "$path")" "/usr/local/bin/$cli"
+            printf '%s (%s): ' "$cli" "$path"; "/usr/local/bin/$cli" --version 2>&1 | tail -n1
           done
           """
           exports = f"export INSTALLER={shlex.quote(installer)} {agy_env}\n"
