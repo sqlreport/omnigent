@@ -4,7 +4,8 @@ name: Blaxel Server
 # on a public preview URL. Feed that URL to the "Blaxel Host" workflow.
 #
 # Requires repository secrets BL_API_KEY and BL_WORKSPACE. Optional secret
-# OMNIGENT_ADMIN_PASSWORD sets the first-run admin password.
+# OMNIGENT_ADMIN_PASSWORD sets the first-run admin password. Optional repository
+# variable OMNIGENT_FEATURES (comma-separated) sets the server's feature flags.
 #
 # The server uses the sandbox's local SQLite, which is deleted with the sandbox
 # at `ttl`. Treat this as a dev/demo deployment, not durable production hosting.
@@ -52,6 +53,7 @@ jobs:
           OMNIGENT_BLAXEL_SERVER_NAME: ${{ inputs.sandbox_name }}
           OMNIGENT_BLAXEL_SERVER_TTL: ${{ inputs.ttl }}
           OMNIGENT_BLAXEL_HOST_IMAGE: ${{ inputs.image }}
+          OMNIGENT_FEATURES: ${{ vars.OMNIGENT_FEATURES }}
         run: |
           set -euo pipefail
           uv run --extra blaxel python deploy/blaxel/deploy_server.py | tee deploy.log
