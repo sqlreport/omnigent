@@ -1,0 +1,24 @@
+# Omnigent Configuration
+# API keys are loaded from GitHub Secrets (not stored here)
+
+providers:
+  anthropic:
+    kind: key
+    anthropic:
+      base_url: https://api.anthropic.com
+      api_key_ref: env:ANTHROPIC_API_KEY
+
+  openai:
+    kind: key
+    openai:
+      base_url: https://api.openai.com/v1
+      api_key_ref: env:OPENAI_API_KEY
+
+# Uncomment below to use Databricks AI Gateway instead:
+# providers:
+#   databricks-gateway:
+#     kind: gateway
+#     default: [anthropic]
+#     anthropic:
+#       base_url: ${DATABRICKS_HOST}/serving-endpoints/anthropic
+#       api_key_ref: env:DATABRICKS_TOKEN

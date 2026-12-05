@@ -1,0 +1,183 @@
+name: Run Omnigent Agent
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: 'Prompt for the agent'
+        required: true
+        type: string
+      harness:
+        description: 'Harness to use (claude, claude-sdk, copilot, cursor, codex, grok, etc.)'
+        required: false
+        default: 'claude-sdk'
+        type: choice
+        options:
+          - claude-sdk
+          - claude
+          - cursor
+          - codex
+          - copilot
+          - grok
+      model:
+        description: 'Model to use (leave empty for Omnigent default)'
+        required: false
+        default: ''
+        type: string
+      enable_ssh:
+        description: 'Enable SSH access for interactive Omnigent setup'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  run-agent:
+    name: Run Omnigent Agent
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Omnigent
+        run: |
+          pip install --upgrade pip
+          pip install omnigent
+
+      - name: Install Claude Code CLI
+        shell: bash
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.claude/bin" >> $GITHUB_PATH
+
+      - name: Setup Omnigent config
+        run: |
+          mkdir -p ~/.omnigent
+          # Use repo config if exists, otherwise Omnigent uses native provider discovery
+          if [ -f ".omnigent/config.yaml" ]; then
+            cp .omnigent/config.yaml ~/.omnigent/config.yaml
+            echo "Using repository Omnigent config"
+          else
+            echo "Using Omnigent native provider discovery"
+          fi
+
+      - name: Start Web Terminal
+        if: ${{ inputs.enable_ssh }}
+        shell: bash
+        run: |
+          # Install ttyd (web terminal)
+          sudo apt-get update
+          sudo apt-get install -y ttyd
+
+          # Start ttyd on port 7681
+          ttyd -p 7681 bash &
+          sleep 2
+
+          # Expose via localhost.run (free, no signup)
+          echo ""
+          echo "============================================================"
+          echo "   STARTING WEB TERMINAL..."
+          echo "============================================================"
+          echo ""
+
+          # Use localhost.run to expose the web terminal
+          ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=60 -R 80:localhost:7681 nokey@localhost.run 2>&1 | tee /tmp/tunnel.log &
+          TUNNEL_PID=$!
+
+          # Wait for URL to appear
+          for i in {1..30}; do
+            URL=$(grep -oE 'https://[a-z0-9]+\.lhr\.life' /tmp/tunnel.log | head -1 || true)
+            if [ -n "$URL" ]; then
+              break
+            fi
+            sleep 2
+          done
+
+          echo ""
+          echo "============================================================"
+          echo "   WEB TERMINAL READY!"
+          echo "============================================================"
+          echo ""
+          echo "   OPEN THIS URL IN YOUR BROWSER:"
+          echo "   $URL"
+          echo ""
+          echo "============================================================"
+          echo "   Once connected, run: omnigent setup"
+          echo "============================================================"
+          echo ""
+
+          # Write to job summary
+          echo "## Web Terminal Ready" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Open this URL in your browser:" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "$URL" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Then run: \`omnigent setup\`" >> $GITHUB_STEP_SUMMARY
+
+          # Keep alive for 55 minutes
+          sleep 3300
+
+      - name: Run agent
+        if: ${{ !inputs.enable_ssh }}
+        id: run-agent
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+        run: |
+          echo "Harness: ${{ inputs.harness }}"
+          echo "Model: ${{ inputs.model || '(default)' }}"
+          echo "Prompt: ${{ inputs.prompt }}"
+          echo "---"
+
+          # Create output directory
+          mkdir -p output
+
+          # Build command based on harness
+          CMD="omnigent run --harness ${{ inputs.harness }} -p \"${{ inputs.prompt }}\" --no-session"
+
+          # Add model if specified
+          if [ -n "${{ inputs.model }}" ]; then
+            CMD="$CMD --model ${{ inputs.model }}"
+          fi
+
+          echo "Running: $CMD"
+          eval "$CMD" 2>&1 | tee output/agent-output.txt
+
+          echo "---"
+          echo "Agent run complete"
+
+      - name: Upload output
+        uses: actions/upload-artifact@v4
+        if: ${{ !inputs.enable_ssh && always() }}
+        with:
+          name: agent-output
+          path: output/
+          retention-days: 7
+
+      - name: Post summary
+        if: ${{ !inputs.enable_ssh && always() }}
+        run: |
+          echo "## Omnigent Agent Run Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Harness:** \`${{ inputs.harness }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Model:** \`${{ inputs.model || 'default' }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Prompt:**" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "${{ inputs.prompt }}" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Output" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          head -100 output/agent-output.txt >> $GITHUB_STEP_SUMMARY || echo "No output captured" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
