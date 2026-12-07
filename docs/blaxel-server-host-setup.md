@@ -60,7 +60,8 @@ exit
 
 Then start the host as a Blaxel-managed process rather than from that terminal.
 A host started inside `bl connect` stops when the terminal closes; a managed
-process keeps running and restarts if it crashes. Write the request to a file
+process keeps running and restarts if it crashes. `"timeout": 0` matters:
+without it, Blaxel stops a `keepAlive` process after 10 minutes. Write the request to a file
 to avoid shell-quoting problems:
 
 ```bash
@@ -71,6 +72,7 @@ cat > host.json <<'EOF'
   "workingDir": "/root",
   "waitForCompletion": false,
   "keepAlive": true,
+  "timeout": 0,
   "restartOnFailure": true,
   "maxRestarts": 25
 }
