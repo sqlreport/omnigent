@@ -141,6 +141,43 @@ uv run --extra blaxel python deploy/blaxel/deploy_server.py
 
 With `postgres`, the deploy installs Postgres in the sandbox, listening only on `127.0.0.1`, and points `OMNIGENT_DATABASE_URI` at it. A volume attaches only when a sandbox is created, and to one sandbox at a time. To redeploy, set `OMNIGENT_BLAXEL_SERVER_REPLACE=true`: the script deletes the previous server sandbox it created under the same name and waits for the volume to detach. The volume and its data remain. The script creates a missing volume itself, sized by `OMNIGENT_BLAXEL_SERVER_VOLUME_SIZE_MB` and placed in `OMNIGENT_BLAXEL_SERVER_REGION`. The **Blaxel Server** GitHub workflow uses Postgres on the `omnigent-server-data` volume by default.
 
+## Restart a host sandbox from the Blaxel Host workflow
+
+The **Blaxel Host** workflow creates sandboxes named `omnigent-actions-<run id>-<attempt>`. Inside one, the host runs as the sandbox process `omnigent-host`. The `bl` CLI has no restart command: stop that process and start it again through the sandbox process API.
+
+```bash
+SANDBOX=omnigent-actions-<run id>-<attempt>
+SERVER_URL=https://your-server-preview-url
+
+# Find the sandbox; it must exist and not be TERMINATED.
+bl get sandboxes
+# Check the host process: status is running, stopped, killed or failed.
+bl run sandbox "$SANDBOX" --path /process/omnigent-host --method GET
+bl logs sandbox "$SANDBOX" omnigent-host
+
+# Stop it if it is still running (add /kill to the path to force).
+bl run sandbox "$SANDBOX" --path /process/omnigent-host --method DELETE
+
+# Start it again under the same name.
+bl run sandbox "$SANDBOX" --path /process --data "{
+  \"name\": \"omnigent-host\",
+  \"command\": \"omnigent host --server $SERVER_URL --no-open --non-interactive\",
+  \"keepAlive\": true,
+  \"timeout\": 0,
+  \"restartOnFailure\": true,
+  \"maxRestarts\": -1
+}"
+```
+
+`keepAlive` with `timeout: 0` keeps the sandbox out of standby and never kills the host; without `timeout: 0`, Blaxel stops a keep-alive process after 10 minutes. `restartOnFailure` restarts the host if it exits with an error.
+
+The host keeps its login in `~/.omnigent` inside the sandbox, so a restart needs no new login. Redeploying the server sandbox under the same name keeps its preview URL. If the server's database was reset, for example by deploying without a volume, log in again before restarting:
+
+```bash
+bl connect sandbox "$SANDBOX"
+omnigent login "$SERVER_URL"
+```
+
 ## Run the live smoke test
 
 The smoke test refuses known production workspace names. It creates one unique sandbox and always attempts deletion. Set `OMNIGENT_BLAXEL_HOST_IMAGE` only to test an image override.
