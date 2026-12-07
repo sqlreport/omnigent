@@ -7,8 +7,11 @@ name: Blaxel Server
 # OMNIGENT_ADMIN_PASSWORD sets the first-run admin password. Optional repository
 # variable OMNIGENT_FEATURES (comma-separated) sets the server's feature flags.
 #
-# The server uses the sandbox's local SQLite, which is deleted with the sandbox
-# at `ttl`. Treat this as a dev/demo deployment, not durable production hosting.
+# By default the server keeps its Postgres database and session workspaces on
+# the Blaxel volume `volume` (created on first run), so they survive the sandbox's
+# `ttl`. A volume attaches only when a sandbox is created: to redeploy, keep
+# `replace_existing` on so the previous server sandbox is deleted first. With an
+# empty `volume`, all data is deleted with the sandbox.
 
 on:
   workflow_dispatch:
@@ -21,6 +24,31 @@ on:
         description: "Sandbox lifetime (e.g. 24h, 7d). The server and its data are deleted at this age."
         required: false
         default: "24h"
+      database:
+        description: "Server database. Postgres needs a volume."
+        required: false
+        type: choice
+        options:
+          - postgres
+          - sqlite
+        default: "postgres"
+      volume:
+        description: "Blaxel volume mounted at /data for the database and workspaces. Created if missing. Empty disables persistence."
+        required: false
+        default: "omnigent-server-data"
+      volume_size_mb:
+        description: "Size in MB when the volume is created. Ignored for an existing volume."
+        required: false
+        default: "4096"
+      region:
+        description: "Blaxel region for a new volume and the sandbox (e.g. us-pdx-1). Empty uses an existing volume's region or the Blaxel default."
+        required: false
+        default: ""
+      replace_existing:
+        description: "Delete a previous server sandbox of the same name (created by this workflow) before deploying. Data on the volume is kept."
+        required: false
+        type: boolean
+        default: true
       image:
         description: "Optional base image override. Must contain Blaxel sandbox-api and pip; this checkout is installed on top."
         required: false
@@ -53,6 +81,11 @@ jobs:
           OMNIGENT_BLAXEL_SERVER_NAME: ${{ inputs.sandbox_name }}
           OMNIGENT_BLAXEL_SERVER_TTL: ${{ inputs.ttl }}
           OMNIGENT_BLAXEL_HOST_IMAGE: ${{ inputs.image }}
+          OMNIGENT_BLAXEL_SERVER_DATABASE: ${{ inputs.database }}
+          OMNIGENT_BLAXEL_SERVER_VOLUME: ${{ inputs.volume }}
+          OMNIGENT_BLAXEL_SERVER_VOLUME_SIZE_MB: ${{ inputs.volume_size_mb }}
+          OMNIGENT_BLAXEL_SERVER_REGION: ${{ inputs.region }}
+          OMNIGENT_BLAXEL_SERVER_REPLACE: ${{ inputs.replace_existing }}
           OMNIGENT_FEATURES: ${{ vars.OMNIGENT_FEATURES }}
         run: |
           set -euo pipefail
@@ -62,6 +95,8 @@ jobs:
             echo ""
             grep '^server_url=' deploy.log | sed 's/^server_url=/URL: /'
             grep '^sandbox_id=' deploy.log | sed 's/^sandbox_id=/Sandbox: /'
+            echo "Database: ${OMNIGENT_BLAXEL_SERVER_DATABASE}"
+            echo "Volume: ${OMNIGENT_BLAXEL_SERVER_VOLUME:-none (data is deleted with the sandbox)}"
             echo ""
-            echo "Delete with \`bl delete sandbox <sandbox>\`."
+            echo "Delete with \`bl delete sandbox <sandbox>\`; the volume and its data remain."
           } >> "$GITHUB_STEP_SUMMARY"

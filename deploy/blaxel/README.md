@@ -109,6 +109,38 @@ The host uses Blaxel keep-alive mode until the TTL or managed teardown. Process 
 
 The Blaxel SDK can send SDK error events to its vendor Sentry endpoint when tracking is enabled in Blaxel configuration. Tracking is off by default. Set `DO_NOT_TRACK=1` on the Omnigent server to disable Blaxel SDK telemetry.
 
+## Persist the server's data on a volume
+
+`deploy_server.py` runs the Omnigent server itself in a Blaxel sandbox. Without a volume, the database and session workspaces disappear when the sandbox reaches its `ttl`. Create a volume once, in the region where the server should run:
+
+```bash
+bl apply -f - <<'EOF'
+apiVersion: blaxel.ai/v1alpha1
+kind: Volume
+metadata:
+  name: omnigent-server-data
+spec:
+  region: us-pdx-1
+  size: 4096
+EOF
+```
+
+Then deploy with the volume mounted at `/data`:
+
+```bash
+export OMNIGENT_BLAXEL_SERVER_VOLUME=omnigent-server-data
+export OMNIGENT_BLAXEL_SERVER_DATABASE=sqlite   # or postgres
+uv run --extra blaxel python deploy/blaxel/deploy_server.py
+```
+
+| Path | Contents |
+| --- | --- |
+| `/data/omnigent` | `OMNIGENT_DATA_DIR`: SQLite `chat.db` and artifacts |
+| `/data/workspaces` | `OMNIGENT_RUNNER_OS_ENV_ROOT`: session workspaces |
+| `/data/postgres` | Postgres data directory, with `OMNIGENT_BLAXEL_SERVER_DATABASE=postgres` |
+
+With `postgres`, the deploy installs Postgres in the sandbox, listening only on `127.0.0.1`, and points `OMNIGENT_DATABASE_URI` at it. A volume attaches only when a sandbox is created, and to one sandbox at a time. To redeploy, set `OMNIGENT_BLAXEL_SERVER_REPLACE=true`: the script deletes the previous server sandbox it created under the same name and waits for the volume to detach. The volume and its data remain. The script creates a missing volume itself, sized by `OMNIGENT_BLAXEL_SERVER_VOLUME_SIZE_MB` and placed in `OMNIGENT_BLAXEL_SERVER_REGION`. The **Blaxel Server** GitHub workflow uses Postgres on the `omnigent-server-data` volume by default.
+
 ## Run the live smoke test
 
 The smoke test refuses known production workspace names. It creates one unique sandbox and always attempts deletion. Set `OMNIGENT_BLAXEL_HOST_IMAGE` only to test an image override.
