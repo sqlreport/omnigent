@@ -141,6 +141,21 @@ uv run --extra blaxel python deploy/blaxel/deploy_server.py
 
 With `postgres`, the deploy installs Postgres in the sandbox, listening only on `127.0.0.1`, and points `OMNIGENT_DATABASE_URI` at it. A volume attaches only when a sandbox is created, and to one sandbox at a time. To redeploy, set `OMNIGENT_BLAXEL_SERVER_REPLACE=true`: the script deletes the previous server sandbox it created under the same name and waits for the volume to detach. The volume and its data remain. The script creates a missing volume itself, sized by `OMNIGENT_BLAXEL_SERVER_VOLUME_SIZE_MB` and placed in `OMNIGENT_BLAXEL_SERVER_REGION`. The **Blaxel Server** GitHub workflow uses Postgres on the `omnigent-server-data` volume by default.
 
+## Restart a host sandbox from the Blaxel Host workflow
+
+The **Blaxel Host** workflow creates sandboxes named `omnigent-actions-<run id>-<attempt>`, where the host runs as the sandbox process `omnigent-host`. The `bl` CLI has no restart command: stop that process and start it again under the same name. `host.json` is the process request from [the server and host setup guide](../../docs/blaxel-server-host-setup.md#check-and-restart-the-host):
+
+```bash
+SANDBOX=omnigent-actions-<run id>-<attempt>
+bl get sandbox "$SANDBOX"                       # must show DEPLOYED
+bl run sandbox "$SANDBOX" --path /process/omnigent-host --method GET
+bl logs sandbox "$SANDBOX" omnigent-host
+bl run sandbox "$SANDBOX" --path /process/omnigent-host --method DELETE
+bl run sandbox "$SANDBOX" --path /process --file host.json
+```
+
+Keep `"timeout": 0` in `host.json`: Blaxel stops a `keepAlive` process after 10 minutes otherwise. The login in the sandbox's `~/.omnigent` survives a restart, and redeploying the server under the same name keeps its preview URL. Log in again with `bl connect sandbox "$SANDBOX"` and `omnigent login <server-url>` only if the server's database was reset.
+
 ## Run the live smoke test
 
 The smoke test refuses known production workspace names. It creates one unique sandbox and always attempts deletion. Set `OMNIGENT_BLAXEL_HOST_IMAGE` only to test an image override.
