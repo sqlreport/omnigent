@@ -58,11 +58,13 @@ jobs:
           SERVER_URL: ${{ inputs.server_url }}
           SANDBOX_NAME: ${{ inputs.sandbox_name }}
           BL_REGION: ${{ inputs.region }}
+          OMNIGENT_FEATURES: ${{ vars.OMNIGENT_FEATURES }}
           OMNIGENT_BLAXEL_SANDBOX_ENV: ${{ inputs.sandbox_env }}
         run: |
           set -euo pipefail
           # Sandboxes outlive the job, so a fixed name collides with the previous run's.
           SANDBOX_NAME="${SANDBOX_NAME:-omnigent-actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}}"
+          export OMNIGENT_BLAXEL_SANDBOX_ENV="OMNIGENT_FEATURES${OMNIGENT_BLAXEL_SANDBOX_ENV:+,$OMNIGENT_BLAXEL_SANDBOX_ENV}"
           case "$OMNIGENT_BLAXEL_SANDBOX_ENV" in
             *BL_API_KEY*|*BL_CLIENT_CREDENTIALS*)
               echo "Blaxel control credentials must not be copied into the sandbox." >&2

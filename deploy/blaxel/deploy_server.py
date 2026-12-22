@@ -4,6 +4,9 @@ Configuration comes from environment variables so secrets never appear in argv:
 ``OMNIGENT_BLAXEL_SERVER_NAME``, ``OMNIGENT_BLAXEL_SERVER_TTL`` (default ``24h``),
 ``OMNIGENT_BLAXEL_SERVER_PORT`` (default ``8000``), ``OMNIGENT_BLAXEL_HOST_IMAGE``,
 ``OMNIGENT_ADMIN_PASSWORD`` and ``OMNIGENT_FEATURES`` (forwarded to the server).
+Sign-in settings (``OMNIGENT_AUTH_PROVIDER``, ``OMNIGENT_DOMAIN``,
+``OMNIGENT_ADMIN_LIST_PATH`` and every ``OMNIGENT_OIDC_*``) are forwarded too, so
+an OIDC server never starts in first-admin-signup accounts mode.
 
 Persistence: ``OMNIGENT_BLAXEL_SERVER_VOLUME`` names a Blaxel volume to mount at
 ``/data``; session workspaces and the database then survive sandbox deletion.
@@ -19,6 +22,7 @@ Prints ``server_url=<url>`` on success.
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 import time
 import urllib.error
@@ -59,7 +63,8 @@ pip install --quiet --no-warn-script-location 'psycopg[binary]>=3.1,<4'
 """
 
 _POSTGRES_START_COMMAND = (
-    'PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1); exec su postgres -s /bin/sh -c '
+    "PG_BIN=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1); "
+    "exec su postgres -s /bin/sh -c "
     f'"exec $PG_BIN/postgres -D {POSTGRES_DATA_DIR} -c listen_addresses=127.0.0.1 -k /tmp"'
 )
 
@@ -68,6 +73,41 @@ for _ in $(seq 60); do pg_isready -q -h 127.0.0.1 && break; sleep 1; done
 psql -h 127.0.0.1 -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='omnigent'" \
   | grep -q 1 || createdb -h 127.0.0.1 -U postgres omnigent
 """
+
+
+_AUTH_ENV_NAMES = ("OMNIGENT_AUTH_PROVIDER", "OMNIGENT_DOMAIN", "OMNIGENT_ADMIN_LIST_PATH")
+_AUTH_ENV_PREFIX = "OMNIGENT_OIDC_"
+
+
+def auth_env(environ: dict[str, str]) -> dict[str, str]:
+    """Return the non-empty sign-in settings to forward to the server.
+
+    :param environ: The deploy process environment, e.g. ``dict(os.environ)``.
+    :returns: ``OMNIGENT_AUTH_PROVIDER``, ``OMNIGENT_DOMAIN``,
+        ``OMNIGENT_ADMIN_LIST_PATH`` and ``OMNIGENT_OIDC_*`` entries that are set.
+    """
+    return {
+        name: value
+        for name, value in environ.items()
+        if value and (name in _AUTH_ENV_NAMES or name.startswith(_AUTH_ENV_PREFIX))
+    }
+
+
+def server_command(port: int, server_env: dict[str, str]) -> str:
+    """Return the shell command that starts ``omnigent server``.
+
+    ``omnigent server`` ignores ``OMNIGENT_DATABASE_URI``, so a configured
+    database is passed as ``--database-uri``.
+
+    :param port: Port to listen on, e.g. ``8000``.
+    :param server_env: Environment from :func:`persistence_env`.
+    :returns: The command for the sandbox process.
+    """
+    command = f"omnigent server --host 0.0.0.0 --port {port} --no-open"
+    database_uri = server_env.get("OMNIGENT_DATABASE_URI")
+    if database_uri:
+        command += f" --database-uri {shlex.quote(database_uri)}"
+    return f"export PATH=$HOME/.local/bin:$PATH; {command}"
 
 
 def _wait_healthy(url: str) -> None:
@@ -225,13 +265,11 @@ def main() -> None:
             env["OMNIGENT_ACCOUNTS_INIT_ADMIN_PASSWORD"] = os.environ["OMNIGENT_ADMIN_PASSWORD"]
         if os.environ.get("OMNIGENT_FEATURES"):
             env["OMNIGENT_FEATURES"] = os.environ["OMNIGENT_FEATURES"]
+        env.update(auth_env(dict(os.environ)))
         sandbox.process.exec(
             {
                 "name": "omnigent-server",
-                "command": (
-                    "export PATH=$HOME/.local/bin:$PATH; "
-                    f"omnigent server --host 0.0.0.0 --port {port} --no-open"
-                ),
+                "command": server_command(port, server_env),
                 "env": env,
                 "wait_for_completion": False,
                 "keep_alive": True,

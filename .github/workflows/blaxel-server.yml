@@ -90,6 +90,13 @@ jobs:
           BL_API_KEY: ${{ secrets.BL_API_KEY }}
           BL_WORKSPACE: ${{ secrets.BL_WORKSPACE }}
           OMNIGENT_ADMIN_PASSWORD: ${{ secrets.OMNIGENT_ADMIN_PASSWORD }}
+          OMNIGENT_AUTH_PROVIDER: ${{ vars.OMNIGENT_AUTH_PROVIDER }}
+          OMNIGENT_DOMAIN: ${{ vars.OMNIGENT_DOMAIN }}
+          OMNIGENT_ADMIN_LIST_PATH: ${{ vars.OMNIGENT_ADMIN_LIST_PATH }}
+          OMNIGENT_OIDC_ISSUER: ${{ vars.OMNIGENT_OIDC_ISSUER }}
+          OMNIGENT_OIDC_CLIENT_ID: ${{ secrets.OMNIGENT_OIDC_CLIENT_ID }}
+          OMNIGENT_OIDC_CLIENT_SECRET: ${{ secrets.OMNIGENT_OIDC_CLIENT_SECRET }}
+          OMNIGENT_OIDC_COOKIE_SECRET: ${{ secrets.OMNIGENT_OIDC_COOKIE_SECRET }}
           OMNIGENT_BLAXEL_SERVER_NAME: ${{ inputs.sandbox_name }}
           OMNIGENT_BLAXEL_SERVER_TTL: ${{ inputs.ttl }}
           OMNIGENT_BLAXEL_HOST_IMAGE: ${{ inputs.image }}

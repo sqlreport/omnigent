@@ -42,9 +42,41 @@ def test_postgres_uses_local_database_on_volume(deploy_server: ModuleType) -> No
     assert env["OMNIGENT_RUNNER_OS_ENV_ROOT"] == "/data/workspaces"
 
 
-@pytest.mark.parametrize(("volume_name", "database"), [(None, "postgres"), ("server-data", "mysql")])
+@pytest.mark.parametrize(
+    ("volume_name", "database"), [(None, "postgres"), ("server-data", "mysql")]
+)
 def test_rejects_unsupported_persistence(
     deploy_server: ModuleType, volume_name: str | None, database: str
 ) -> None:
     with pytest.raises(ValueError):
         deploy_server.persistence_env(volume_name, database)
+
+
+def test_postgres_server_command_passes_database_uri(deploy_server: ModuleType) -> None:
+    env = deploy_server.persistence_env("server-data", "postgres")
+    command = deploy_server.server_command(8000, env)
+    assert command.endswith(
+        "omnigent server --host 0.0.0.0 --port 8000 --no-open "
+        "--database-uri postgresql+psycopg://postgres@127.0.0.1:5432/omnigent"
+    )
+
+
+def test_sqlite_server_command_keeps_default_database(deploy_server: ModuleType) -> None:
+    env = deploy_server.persistence_env("server-data", "sqlite")
+    assert "--database-uri" not in deploy_server.server_command(8000, env)
+
+
+def test_auth_env_forwards_only_set_sign_in_settings(deploy_server: ModuleType) -> None:
+    environ = {
+        "OMNIGENT_AUTH_PROVIDER": "oidc",
+        "OMNIGENT_DOMAIN": "omnigent.example.com",
+        "OMNIGENT_OIDC_CLIENT_ID": "client-id",
+        "OMNIGENT_OIDC_ALLOWED_DOMAINS": "",
+        "OMNIGENT_FEATURES": "beta",
+        "BL_API_KEY": "control-key",
+    }
+    assert deploy_server.auth_env(environ) == {
+        "OMNIGENT_AUTH_PROVIDER": "oidc",
+        "OMNIGENT_DOMAIN": "omnigent.example.com",
+        "OMNIGENT_OIDC_CLIENT_ID": "client-id",
+    }
