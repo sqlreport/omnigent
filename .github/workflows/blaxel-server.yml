@@ -65,6 +65,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
+      - name: Preserve server deployment helper
+        run: cp deploy/blaxel/deploy_server.py "$RUNNER_TEMP/deploy_server.py"
+
+      - name: Checkout v0.26.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: omnigent-ai/omnigent
+          ref: b966114f344ebe80bc5d5315fbd42f97a2571905 # v0.26.0
+
+      - name: Restore server deployment helper
+        run: cp "$RUNNER_TEMP/deploy_server.py" deploy/blaxel/deploy_server.py
+
       - name: Setup uv
         uses: ./.github/actions/setup-uv
 

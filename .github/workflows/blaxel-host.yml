@@ -41,6 +41,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: omnigent-ai/omnigent
+          ref: b966114f344ebe80bc5d5315fbd42f97a2571905 # v0.26.0
 
       - name: Setup uv
         uses: ./.github/actions/setup-uv
