@@ -247,8 +247,8 @@ describe("ToolCard rendering", () => {
     // WHY: a successful call's details wait behind the expand, so the row reads as its title.
     expect(trigger.textContent).not.toContain("Task plan updated");
     expect(screen.getByText("3.3s")).toBeInTheDocument();
-    // WHY: row text follows the Interface font size.
-    expect(trigger).toHaveClass("text-ui");
+    // Tool rows use the caption size of the selected interface font.
+    expect(trigger).toHaveClass("text-sm");
     expect(screen.getByText("Manage todo list")).toHaveClass("font-medium");
   });
 
@@ -1231,10 +1231,13 @@ describe("ToolCard shell terminal theme", () => {
     expect(terminal.style.getPropertyValue("--background")).toBe("#0a0a0a");
     // Selected text keeps the terminal's light text, not the light app's dark one.
     expect(terminal.style.getPropertyValue("--selection-foreground")).toBe("#e4e4e7");
+    // Setting the selection tokens makes the block a highlight root, so its selections use them.
+    expect(terminal).toHaveAttribute("data-highlight-root");
 
     act(() => writeTerminalThemeMode("light"));
     expect(terminal).toHaveAttribute("data-terminal-theme", "light");
     expect(terminal.style.getPropertyValue("--background")).toBe("");
+    expect(terminal).not.toHaveAttribute("data-highlight-root");
   });
 
   it("repaints a pinned block in the theme's own colors with terminal_theme_colors on", () => {
@@ -1248,15 +1251,24 @@ describe("ToolCard shell terminal theme", () => {
 });
 
 describe("ToolGroupSummary", () => {
-  function toolItem(callId: string, name: string): RenderItem {
+  function toolItem(callId: string, name: string): Extract<RenderItem, { kind: "tool" }> {
     return {
       kind: "tool",
-      execution: { callId, name, argsSummary: "", arguments: {} },
+      itemId: callId,
+      execution: {
+        callId,
+        name,
+        argsSummary: "",
+        arguments: {},
+        agentName: "agent",
+        executedBy: "server",
+        output: "ok",
+      },
       output: "ok",
       state: "output-available",
       startedAt: null,
       duration: 1,
-    } as unknown as RenderItem;
+    };
   }
 
   it("labels unrecognized hidden tools generically and renders children when expanded", () => {
@@ -1275,6 +1287,50 @@ describe("ToolGroupSummary", () => {
     fireEvent.click(container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!);
     expect(screen.getByText("Alpha tool")).toBeInTheDocument();
     expect(screen.getByText("Beta tool")).toBeInTheDocument();
+  });
+
+  it("keeps the completed count until another call finishes", () => {
+    const first = toolItem("t1", "Bash");
+    const second = toolItem("t2", "Bash");
+    const pending = (item: typeof first): RenderItem => ({
+      ...item,
+      state: "input-available",
+      output: null,
+      duration: undefined,
+    });
+    const summary = (tools: RenderItem[]) => createElement(ToolGroupSummary, { tools, live: true });
+    const { rerender } = render(summary([pending(first)]));
+    const heading = screen.getByRole("button", { name: "Running 1 command" });
+    rerender(summary([first]));
+    expect(heading).toHaveAccessibleName("Ran 1 shell command");
+    rerender(summary([first, pending(second)]));
+    expect(heading).toHaveAccessibleName("Ran 1 shell command");
+    rerender(summary([first, second]));
+    expect(heading).toHaveAccessibleName("Ran 2 shell commands");
+  });
+
+  it("labels cancelled commands without counting them as executed", () => {
+    const cancelled = {
+      ...toolItem("t1", "Bash"),
+      state: "cancelled",
+      explicitlyCancelled: true,
+    } as RenderItem;
+    const { container, rerender } = render(
+      createElement(TooltipProvider, null, createElement(ToolGroupSummary, { tools: [cancelled] })),
+    );
+    expect(screen.getByText("Cancelled 1 tool")).toBeInTheDocument();
+    fireEvent.click(container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!);
+    expect(screen.getByText("cancelled")).toBeInTheDocument();
+    rerender(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(ToolGroupSummary, {
+          tools: [cancelled, toolItem("t2", "Bash")],
+        }),
+      ),
+    );
+    expect(screen.getByText("Ran 1 shell command, cancelled 1 tool")).toBeInTheDocument();
   });
 
   it("uses the singular 'tool' for one hidden unrecognized tool", () => {
@@ -1312,5 +1368,35 @@ describe("ToolGroupSummary", () => {
       ),
     );
     expect(screen.getByText("Ran 1 shell command, read 2 files")).toBeInTheDocument();
+  });
+});
+
+describe("Antigravity ToolCard rendering", () => {
+  it("shows run_command output and Cwd without inferring a status from stdout", () => {
+    const { container } = renderCard({
+      name: "run_command",
+      arguments: { CommandLine: "pytest -q", Cwd: "/home/u/ws" },
+      output: "1 failed\n[exit code: 2]",
+      state: "output-available",
+    });
+    const trigger = container.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]')!;
+    expect(trigger.textContent).toContain("pytest -q");
+    fireEvent.click(trigger);
+
+    const terminal = screen.getByTestId("shell-tool-terminal");
+    expect(terminal).toHaveTextContent("/home/u/ws");
+    expect(terminal).toHaveTextContent("1 failed");
+    expect(terminal).toHaveTextContent("[exit code: 2]");
+    expect(screen.queryByText("exit 2")).not.toBeInTheDocument();
+  });
+
+  it("links Antigravity file:// URIs to FileViewer as workspace-relative paths", () => {
+    const openFile = vi.fn();
+    renderFileToolCard(
+      { openFile, workspaceRoot: "/home/u/ws", workspaceHome: "/home/u" },
+      { name: "view_file", arguments: { absolutePathUri: "file:///home/u/ws/src/app.ts" } },
+    );
+    fireEvent.click(screen.getByRole("link", { name: "src/app.ts" }));
+    expect(openFile).toHaveBeenCalledWith("src/app.ts");
   });
 });

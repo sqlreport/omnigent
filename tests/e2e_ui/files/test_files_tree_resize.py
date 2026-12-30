@@ -134,12 +134,27 @@ def test_the_tree_keeps_its_share_in_full_screen(
     docked_share = _box_width(tree) / docked_page
 
     sidebar.get_by_role("button", name="Full screen", exact=True).click()
-    poll_until(lambda: _box_width(place) > docked_page + 600, timeout_s=10, interval_s=0.1)
+    # The conversations sidebar slides away too; wait until the page starts at the window's edge.
+    poll_until(
+        lambda: (place.bounding_box() or {"x": 1920})["x"] < 5, timeout_s=10, interval_s=0.1
+    )
     poll_until(
         lambda: abs(_box_width(tree) / _box_width(place) - docked_share) < 0.01,
         timeout_s=10,
         interval_s=0.1,
     )
+
+    # Start the drag only after the full-screen transition settles.
+    previous_box: dict[str, float] | None = None
+
+    def handle_is_stable() -> bool:
+        nonlocal previous_box
+        current_box = handle.bounding_box()
+        stable = current_box is not None and current_box == previous_box
+        previous_box = current_box
+        return stable
+
+    poll_until(handle_is_stable, timeout_s=10, interval_s=0.1)
 
     # A wider tree dragged in full screen is kept as its share of the page.
     box = handle.bounding_box()

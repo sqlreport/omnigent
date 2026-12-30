@@ -21,7 +21,7 @@ from omnigent.inner import terminal as terminal_module
 from omnigent.inner.terminal import TerminalInstance
 from tests._helpers.polling import poll_until_async
 from tests.harnesses.claude_native._settings_validation_helpers import (
-    CAPTURED_DOCTOR as _CAPTURED_DOCTOR,
+    CAPTURED_DOCTORS as _CAPTURED_DOCTORS,
 )
 from tests.harnesses.claude_native._settings_validation_helpers import (
     DOCTOR_COMPLETION as _COMPLETION,
@@ -33,6 +33,15 @@ from tests.harnesses.claude_native._settings_validation_helpers import (
     DOCTOR_HELP as _HELP,
 )
 from tests.harnesses.claude_native._settings_validation_helpers import validator_policy
+
+
+def _gone(process: psutil.Process | int) -> bool:
+    try:
+        if isinstance(process, int):
+            process = psutil.Process(process)
+        return not process.is_running() or process.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
 
 
 def _instance(tmp_path: Path) -> TerminalInstance:
@@ -73,6 +82,7 @@ def test_caller_settings_error_refuses_arbitrary_messages() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("doctor_version", sorted(_CAPTURED_DOCTORS))
 @pytest.mark.parametrize(
     "fault",
     [
@@ -89,8 +99,13 @@ def test_caller_settings_error_refuses_arbitrary_messages() -> None:
     ],
 )
 async def test_validator_requires_complete_controls_and_keeps_the_full_document(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, fault: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    fault: str,
+    doctor_version: str,
 ) -> None:
+    captured_doctor = _CAPTURED_DOCTORS[doctor_version]
     instance = _instance(tmp_path)
     selected_command = None
     if fault == "renamed":
@@ -114,7 +129,11 @@ async def test_validator_requires_complete_controls_and_keeps_the_full_document(
         assert cwd == instance.os_env.cwd
         assert Path(env["CLAUDE_CONFIG_DIR"]).is_relative_to(tmp_path)
         if "--help" in args:
-            return ("unsupported" if fault == "unsupported-help" else _HELP), ""
+            return (
+                "unsupported"
+                if fault == "unsupported-help"
+                else captured_doctor["runs"]["help"]["stdout"]
+            ), ""
         candidate = Path(args[args.index("--settings") + 1])
         document = json.loads(candidate.read_text())
         documents.append(document)
@@ -123,8 +142,8 @@ async def test_validator_requires_complete_controls_and_keeps_the_full_document(
             transcript_name = "empty"
         elif len(documents) == 3 and fault == "rejected":
             transcript_name = "invalid"
-        transcript = _CAPTURED_DOCTOR["runs"][transcript_name]
-        placeholder = _CAPTURED_DOCTOR["settings_placeholder"]
+        transcript = captured_doctor["runs"][transcript_name]
+        placeholder = captured_doctor["settings_placeholder"]
         body = transcript["stdout"].replace(placeholder, str(candidate))
         stderr = transcript["stderr"].replace(placeholder, str(candidate))
         if len(documents) == 2 and fault == "wrong-path":
@@ -136,7 +155,7 @@ async def test_validator_requires_complete_controls_and_keeps_the_full_document(
                 body = body.rsplit("\n", 2)[0]
             elif fault == "changed-build":
                 body = body.replace(
-                    _CAPTURED_DOCTOR["provenance"]["cli_commit"], "replacement-build"
+                    captured_doctor["provenance"]["cli_commit"], "replacement-build"
                 )
             elif fault == "unexpected-reference":
                 body = f"settings={candidate}\n" + body
@@ -510,7 +529,10 @@ async def test_validator_refuses_unavailable_launch_context_without_starting_it(
         "selected-opaque-wrapper",
         "selected-shell",
     }:
-        assert "requires an active sandbox" in error.value.client_message
+        assert error.value.client_message == (
+            "Cannot validate caller settings through this opaque wrapper. "
+            "Use a command that resolves to claude, or use the default launch."
+        )
     doctor.assert_not_awaited()
 
 
@@ -746,11 +768,11 @@ async def test_validator_closes_process_tree_on_completion_or_failure(
         assert processes[0].returncode is not None
         assert not psutil.pid_exists(processes[0].pid)
         assert processes[0]._transport.is_closing()
-        assert not psutil.pid_exists(pid) or psutil.Process(pid).status() == psutil.STATUS_ZOMBIE
+        assert _gone(pid)
         if failure in {"double-cancel", "closed-pipes-descendant"}:
             assert descendant is not None
             await poll_until_async(
-                lambda: not descendant.is_running() or descendant.status() == psutil.STATUS_ZOMBIE,
+                lambda: _gone(descendant),
                 timeout_s=5,
             )
         if failure in {"double-cancel", "cleanup-cancel", "closed-pipes-descendant"}:
